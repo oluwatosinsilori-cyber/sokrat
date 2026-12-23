@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Сокращатель ссылок</title>
+  <style>
+    :root{color-scheme:light;--bg:#f4f6fb;--card:#fff;--ink:#202636;--muted:#6b7486;--line:#dce2ed;--accent:#315ae8;--accent2:#2446bd}
+    *{box-sizing:border-box} body{margin:0;min-height:100dvh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px}
+    main{width:min(100%,520px);border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 40px #1e34500c;background:var(--card);padding:28px}
+    header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:26px} .brand{display:flex;align-items:center;gap:12px} .icon{width:42px;height:42px;display:grid;place-items:center;background:#edf1ff;color:var(--accent);border-radius:13px;font-size:23px}
+    h1{font-size:23px;line-height:1.15;letter-spacing:-.7px;margin:0 0 4px} p{margin:0;color:var(--muted);font-size:13px}
+    label{display:block;font-weight:650;font-size:13px;margin:0 0 8px} .row{display:flex;align-items:stretch;gap:8px} input{min-width:0;width:100%;border:1px solid var(--line);border-radius:10px;padding:13px 12px;font:inherit;background:#fcfdff;color:var(--ink)} input:focus{outline:2px solid #315ae85c;border-color:var(--accent)} input[readonly]{background:#f3f6fc;color:#213fae;font-weight:600}
+    button{font:650 14px/1.2 system-ui,sans-serif;border:0;border-radius:10px;padding:12px 17px;cursor:pointer;white-space:nowrap;transition:background .15s,transform .15s} button:active{transform:translateY(1px)} button:focus-visible{outline:3px solid #315ae85c;outline-offset:3px}
+    .primary{background:var(--accent);color:white}.primary:hover{background:var(--accent2)} .secondary{background:#e8edfe;color:#2344bd}.secondary:hover{background:#dce5fe}
+    .window{background:transparent;color:var(--muted);font-size:18px;padding:6px;border-radius:8px;line-height:1}.window:hover{background:#f0f3f9}
+    button:disabled{opacity:.55;cursor:not-allowed}.result{border-top:1px solid #edf0f5;padding-top:20px;margin-top:22px}
+    #status{min-height:20px;font-size:13px;color:var(--muted);margin:14px 0 0}.success{color:#147b4a!important}.error{color:#b52437!important}
+    footer{margin-top:16px;font-size:11px;color:var(--muted)} [hidden]{display:none!important} details{margin-top:16px;font-size:13px} summary{cursor:pointer;margin-bottom:8px}
+    @media(max-width:410px){body{padding:12px}main{padding:20px}header{margin-bottom:20px}h1{font-size:20px}.row{gap:6px}button{padding:12px 10px;font-size:13px}}
+  </style>
+</head>
+<body>
+<main>
+<header><div class="brand"><div class="icon" aria-hidden="true">↗</div><div><h1>Сокращатель ссылок</h1><p>Одна ссылка. Одно нажатие.</p></div></div><button class="window" id="popup" title="Открыть в отдельном окне" aria-label="Открыть в отдельном окне">↗</button></header>
+<form id="form">
+<label for="long">Длинная ссылка</label>
+<div class="row"><input id="long" type="url" required placeholder="https://example.com/..." autocomplete="off" spellcheck="false"><button class="primary" id="shorten" type="submit">Сократить</button></div>
+</form>
+<section class="result">
+<label for="short">Короткая ссылка</label>
+<div class="row"><input id="short" readonly placeholder="Здесь появится результат"><button class="secondary" id="copy" disabled type="button">Копировать</button></div>
+<div id="status" role="status" aria-live="polite"></div>
+</section>
+<details id="setup"><summary>Ключ GitHub</summary><input id="token" type="password" placeholder="github_pat_..." autocomplete="off" aria-label="Ключ GitHub"></details>
+<footer>Ссылки хранятся в links.json вашего репозитория и видны всем. Новая ссылка начинает работать через 1–2 минуты.</footer>
+</main>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const form=byId('form'),input=byId('long'),output=byId('short'),shorten=byId('shorten'),copy=byId('copy'),status=byId('status'),token=byId('token');
+// https://login.github.io/repo/
+const owner=location.hostname.split('.')[0];
+const folder=location.pathname.split('/').slice(0,-1).filter(Boolean)[0];
+const repo=folder||owner+'.github.io';
+const siteBase=location.origin+(folder?'/'+folder:'')+'/';
+const api='https://api.github.com/repos/'+owner+'/'+repo+'/contents/links.json';
+try{token.value=localStorage.getItem('shortener-token')||''}catch{}
+byId('setup').open=!token.value;
+token.addEventListener('change',()=>{try{localStorage.setItem('shortener-token',token.value.trim())}catch{}});
+function message(text,kind=''){status.textContent=text;status.className=kind}
+async function github(options={}){
+  const res=await fetch(api,{...options,cache:'no-store',headers:{Authorization:'Bearer '+token.value.trim(),Accept:'application/vnd.github+json'}});
+  if(res.ok)return res.json();
+  const text={401:'Ключ не подошёл или истёк.',403:'У ключа нет права записи, или превышен лимит запросов.',404:'Не найден links.json, или у ключа нет доступа к репозиторию.',409:'Файл только что изменился. Нажмите ещё раз.'}[res.status];
+  throw Error(text||'GitHub вернул ошибку '+res.status+'.');
+}
+async function create(url){
+  const file=await github();
+  const bytes=Uint8Array.from(atob(file.content.replace(/\s/g,'')),c=>c.charCodeAt(0));
+  const links=JSON.parse(new TextDecoder().decode(bytes));
+  const existing=Object.keys(links).find(k=>links[k]===url);
+  if(existing)return existing;
+  const abc='abcdefghjkmnpqrstuvwxyz23456789';
+  let code;
+  do{code=Array.from(crypto.getRandomValues(new Uint8Array(5)),n=>abc[n%abc.length]).join('')}while(Object.hasOwn(links,code));
+  links[code]=url;
+  const out=new TextEncoder().encode(JSON.stringify(links,null,2)+'\n');
+  await github({method:'PUT',body:JSON.stringify({message:'Ссылка '+code,sha:file.sha,content:btoa(Array.from(out,b=>String.fromCharCode(b)).join(''))})});
+  return code;
+}
+async function clipboard(text){
+  try{await navigator.clipboard.writeText(text);return true}catch{}
+  output.focus();output.select();try{return document.execCommand('copy')}catch{return false}
+}
+form.addEventListener('submit',async e=>{
+  e.preventDefault();if(shorten.disabled)return;
+  if(!token.value.trim()){byId('setup').open=true;message('Сначала вставьте ключ GitHub.','error');return}
+  let url;try{url=new URL(input.value.trim());if(!/^https?:$/.test(url.protocol))throw 0}catch{message('Введите ссылку с https:// или http://.','error');return}
+  output.value='';copy.disabled=true;shorten.disabled=true;shorten.textContent='Сокращаем…';message('Записываем ссылку…');
+  try{
+    output.value=siteBase+await create(url.href);copy.disabled=false;
+    const ok=await clipboard(output.value);
+    message((ok?'Ссылка скопирована.':'Нажмите «Копировать».')+' Заработает через 1–2 минуты.','success');
+  }catch(err){message(err.message,'error')}
+  finally{shorten.disabled=false;shorten.textContent='Сократить'}
+});
+copy.addEventListener('click',async()=>message(await clipboard(output.value)?'Ссылка скопирована':'Нажмите Ctrl+C или ⌘C.','success'));
+byId('popup').addEventListener('click',()=>window.open(location.href,'shortener','popup,width=600,height=500'));
+</script>
+</body>
+</html>

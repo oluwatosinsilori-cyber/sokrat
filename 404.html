@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Переход по ссылке</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 18px/1.5 system-ui, sans-serif; max-width: 32rem; margin: 20vh auto; padding: 0 1rem; }
+</style>
+</head>
+<body>
+<p id="msg">Перенаправляю…</p>
+<script>
+(async () => {
+  const msg = document.getElementById('msg');
+  // /repo/gh  ->  base = /repo/, code = gh
+  const path = location.pathname.replace(/\/+$/, '');
+  const cut = path.lastIndexOf('/') + 1;
+  const base = path.slice(0, cut) || '/';
+  try {
+    const code = decodeURIComponent(path.slice(cut));
+    const res = await fetch(base + 'links.json?t=' + Date.now(), { cache: 'no-cache' });
+    if (!res.ok) throw new Error(res.status);
+    const links = await res.json();
+    const url = Object.hasOwn(links, code) ? links[code] : null;
+    if (url && /^https?:\/\//i.test(url)) location.replace(url);
+    else msg.textContent = 'Такой короткой ссылки нет.';
+  } catch {
+    msg.textContent = 'Не удалось загрузить список ссылок. Обновите страницу.';
+  }
+})();
+</script>
+</body>
+</html>
